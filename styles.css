@@ -153,3 +153,22 @@ tr.pend td{background:var(--wab)}
   #toast{bottom:92px}
 }
 @media print{.side,.top,.bnav,.btn{display:none!important}.shell{display:block}}
+/* ---------- ETIQUETADO (agregar al final de styles.css) ---------- */
+.mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:14px;margin-bottom:6px}
+.mesa{display:flex;flex-direction:column;gap:12px}
+.mh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.mt{border:0;background:transparent;font-weight:800;font-size:19px;cursor:pointer;color:var(--tx);padding:0;display:inline-flex;align-items:center;gap:6px}
+.mt:hover{color:var(--pr)}
+.pp{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pchip{border:1px solid var(--bd);background:var(--sf2);border-radius:999px;padding:3px 10px;font-weight:700;font-size:12px;cursor:pointer}
+.pchip:hover{border-color:var(--pr);color:var(--pr)}
+.ea{background:var(--sf2);border:1px solid var(--bd);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.ea .ac,.pr .ac{display:flex;gap:6px;flex-wrap:wrap}
+.pr{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:8px 10px}
+.pr.act{border-left:4px solid var(--wa)}
+.pr.ok{border-left:4px solid var(--ok)}
+.pr small{display:block;color:var(--mu)}
+.pr .n{text-align:right;font-variant-numeric:tabular-nums}
+.pn{border:0;background:transparent;font-weight:800;cursor:pointer;padding:0;color:var(--tx);text-decoration:underline dotted}
+.pn:hover{color:var(--pr)}
+@media (max-width:900px){.mesas{grid-template-columns:1fr}}
