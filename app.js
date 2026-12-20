@@ -839,6 +839,51 @@ function etqMin(ini, fin) {   /* minutos entre dos "yyyy-MM-dd HH:mm:ss" de hora
 function etqDur(min) { min = Math.round(min || 0); var h = Math.floor(min / 60), m = min % 60; return h ? h + ' h ' + pad(m) + ' min' : m + ' min'; }
 function etqRitmo(c, min) { return min > 0 ? r2(c / (min / 60)) : 0; }   /* unidades por hora */
 function etqAnchoModal() { var b = document.querySelector('#modal .box'); if (b) b.style.width = 'min(1000px,100%)'; }
+function etqFotoComprimir(file) {
+  return new Promise(function (resolve, reject) {
+    if (!file || !/^image\//.test(file.type || '')) return reject(new Error('Selecciona una foto de la caja.'));
+    var fr = new FileReader();
+    fr.onerror = function () { reject(new Error('No se pudo leer la foto.')); };
+    fr.onload = function () {
+      var img = new Image();
+      img.onerror = function () { reject(new Error('La imagen no se pudo abrir.')); };
+      img.onload = function () {
+        var max = 1440, escala = Math.min(1, max / Math.max(img.width, img.height));
+        var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * escala)); c.height = Math.max(1, Math.round(img.height * escala));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (blob) {
+          if (!blob) return reject(new Error('No se pudo preparar la foto.'));
+          var rd = new FileReader(); rd.onerror = function () { reject(new Error('No se pudo preparar la foto.')); };
+          rd.onload = function () { resolve(rd.result); }; rd.readAsDataURL(blob);
+        }, 'image/jpeg', 0.78);
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+function capturarFotoEtq(id) {
+  if (!online()) return toast('Para iniciar con foto necesitas internet.', 1);
+  var input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*'; input.setAttribute('capture', 'environment');
+  input.onchange = function () {
+    var file = input.files && input.files[0]; if (!file) return;
+    toast('Preparando foto de inicio…');
+    etqFotoComprimir(file).then(function (foto) {
+      return ejecutar('iniciarEtq', { id: id, foto: foto });
+    }).then(function (r) {
+      if (!r || !r.ok) return toast((r && r.error) || 'No se pudo iniciar.', 1);
+      toast('Foto guardada · etiquetado iniciado.'); cargar();
+    }).catch(function (e) { toast(e.message || 'No se pudo preparar la foto.', 1); });
+  };
+  input.click();
+}
+function verFotoEtq(id) {
+  ejecutar('verFotoEtq', { id: id }).then(function (r) {
+    if (!r.ok) return toast(r.error || 'No se pudo abrir la foto.', 1);
+    var tipo = /^image\/(jpeg|png|webp)$/.test(r.mimeType) ? r.mimeType : 'image/jpeg';
+    modal('Evidencia · ' + (r.tipo === 'antes' ? 'Antes de iniciar' : 'Después de finalizar'), '<img alt="Foto de evidencia de caja" style="display:block;width:100%;max-height:72vh;object-fit:contain;border-radius:10px" src="data:' + tipo + ';base64,' + r.data + '">');
+  });
+}
 
 /* ---------- datos para reportes (se calculan con lo que ya está cargado en el rango de fechas) ---------- */
 function etqFilas(f) {
@@ -926,11 +971,11 @@ function etqBloque(a, ps, e, sup) {
   var activa = a.estado === 'pendiente' || a.estado === 'en_proceso', trabajando = vivos.some(function (p) { return p.estado === 'en_proceso'; });
   var filas = vivos.map(function (p) {
     var min = etqMin(p.inicio, p.fin), btn = '';
-    if (e && p.estado === 'pendiente') btn = '<button class="btn sm" data-a="ietq" data-id="' + esc(p.id) + '">▶ Iniciar</button>';
+    if (e && p.estado === 'pendiente') btn = '<button class="btn sm" data-a="ietq" data-id="' + esc(p.id) + '">📷 Iniciar</button>';
     if (e && p.estado === 'en_proceso') btn = '<button class="btn ghost sm" data-a="aetq" data-id="' + esc(p.id) + '">+ Avance</button><button class="btn red sm" data-a="fetq" data-id="' + esc(p.id) + '">■ Finalizar</button>';
     return '<div class="pr ' + (p.estado === 'en_proceso' ? 'act' : (p.estado === 'terminada' ? 'ok' : '')) + '"><div><button class="pn" data-a="reppers" data-id="' + esc(p.persona) + '">' + esc(p.persona) + '</button> ' + etqChip(p.estado) +
       '<small>' + (p.inicio ? 'Inicio ' + hhmm(p.inicio) + (p.fin ? ' · Fin ' + hhmm(p.fin) : ' · en curso') + ' · ' + etqDur(min) : 'Aún no inicia') + '</small></div>' +
-      '<div class="n">' + ppHtml(p.cantidad, cap) + (min > 0 && p.cantidad > 0 ? '<small>' + fn(etqRitmo(p.cantidad, min)) + ' un/h</small>' : '') + '</div><div class="ac">' + btn + '</div></div>';
+      '<div class="n">' + ppHtml(p.cantidad, cap) + (min > 0 && p.cantidad > 0 ? '<small>' + fn(etqRitmo(p.cantidad, min)) + ' un/h</small>' : '') + '</div><div class="ac">' + (p.fotoAntesId ? '<button class="btn ghost sm" data-a="etqfoto" data-id="' + esc(p.fotoAntesId) + '">📷 Antes</button>' : '') + (p.fotoDespuesId ? '<button class="btn ghost sm" data-a="etqfoto" data-id="' + esc(p.fotoDespuesId) + '">📷 Después</button>' : '') + btn + '</div></div>';
   }).join('');
   var ac = '';
   if (sup && activa && vivos.length < 2) ac += '<button class="btn ghost sm" data-a="petq" data-id="' + esc(a.id) + '">+ Persona</button>';
@@ -994,11 +1039,15 @@ function formAvanceEtq(id) {
 }
 function formFinalizarEtq(id) {
   var p = etqPersona(id); if (!p) return; var cap = capDe(p.codigo), min = etqMin(p.inicio, null);
-  modal('Finalizar · ' + p.persona, '<div class="calc">Mesa ' + esc(p.mesa) + ' · ' + esc(p.codigo) + '<br>Llevas: ' + ppHtml(p.cantidad, cap) + ' en ' + etqDur(min) + '</div><p class="pu">Si te falta sumar lo último que etiquetaste, ponlo aquí (opcional):</p>' + ppCampos(), function (o) {
-    return ejecutar('finalizarEtq', { id: id, ph: o.ph, puchos: o.puchos }).then(function (r) {
-      if (r.ok) { toast('Terminado · ' + etqDur(r.minutos) + ' · ' + fn(r.ritmo) + ' un/h' + (r.excede ? ' · supera lo asignado' : '')); cargar(); return true; }
-      toast(r.error || 'No se pudo finalizar.', 1); return false;
-    });
+  modal('Finalizar · ' + p.persona, '<div class="calc">Mesa ' + esc(p.mesa) + ' · ' + esc(p.codigo) + '<br>Llevas: ' + ppHtml(p.cantidad, cap) + ' en ' + etqDur(min) + '</div><p class="pu">Toma la foto de la caja terminada como evidencia. La foto es obligatoria.</p><label class="f"><span>Foto después de finalizar</span><input name="foto" type="file" accept="image/*" capture="environment" required></label>' + ppCampos(), function (o) {
+    if (!online()) { toast('Para finalizar con foto necesitas internet.', 1); return false; }
+    if (!o.foto || !o.foto.size) { toast('Toma la foto de la caja terminada.', 1); return false; }
+    return etqFotoComprimir(o.foto).then(function (foto) {
+      return ejecutar('finalizarEtq', { id: id, ph: o.ph, puchos: o.puchos, foto: foto }).then(function (r) {
+        if (r.ok) { toast('Foto guardada · Terminado · ' + etqDur(r.minutos) + ' · ' + fn(r.ritmo) + ' un/h' + (r.excede ? ' · supera lo asignado' : '')); cargar(); return true; }
+        toast(r.error || 'No se pudo finalizar.', 1); return false;
+      });
+    }).catch(function (err) { toast(err.message || 'No se pudo preparar la foto.', 1); return false; });
   }, 'Finalizar');
   bindPP($('mf'), function () { return cap; });
 }
@@ -1023,7 +1072,8 @@ function etqAcc(b) {
     emesa: function () { formMesa(D.mesas.filter(function (m) { return m.id === id; })[0]); },
     asigetq: function () { formAsignar(b.dataset.mesa); },
     npetqprod: function () { formProducto(); },
-    ietq: function () { reg('iniciarEtq', { id: id }, 'Etiquetado iniciado.'); },
+    ietq: function () { capturarFotoEtq(id); },
+    etqfoto: function () { verFotoEtq(id); },
     aetq: function () { formAvanceEtq(id); },
     fetq: function () { formFinalizarEtq(id); },
     petq: function () { formPersonaEtq(id); },
@@ -1134,8 +1184,7 @@ window.addEventListener('offline', function () { actualizarChip(); render(); });
 setInterval(function () { if (S.token && online() && pendientes().length && !S.sync) sincronizar().then(function () { cargar(); }); }, 45000);
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); S.instalar = e; });
 if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(function () {});
-window.__SAC = { S: S, llamar: llamar, ejecutar: ejecutar, sincronizar: sincronizar, cargar: cargar, render: render, exportar: exportar, split: split, cantDe: cantDe, EXP: EXP, agrupar: agrupar, leerExcel: leerExcel, excelCompleto: excelCompleto };
-
+window.__SAC = { S: S, llamar: llamar, ejecutar: ejecutar, sincronizar: sincronizar, cargar: cargar, render: render, exportar: exportar, split: split, cantDe: cantDe, EXP: EXP, agrupar: agrupar, leerExcel: leerExcel, excelCompleto: excelCompleto }
 /* ======================= ARRANQUE ======================= */
 applyTema();
 if (S.token && S.user && S.plantas.length) {
