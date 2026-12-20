@@ -292,6 +292,223 @@ function tabla(cols, filas, o) {
     filas.map(function (r) { return '<tr class="' + (r._p ? 'pend' : '') + '">' + sc.map(function (c) { return '<td class="' + (c.n ? 'n' : '') + '">' + c.f(r) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
 }
 
+   /* ======================= ETIQUETADO =======================
+   PEGAR ESTE BLOQUE en app.js, justo antes de la línea:
+   /* ======================= IMPORTAR EXCEL ======================= */
+
+var ETQ = { est: 'activas' };
+var ETQ_EST = { pendiente: ['Por iniciar', 'gray'], en_proceso: ['Etiquetando', 'proceso'], terminada: ['Terminado', 'completo'], cancelada: ['Cancelado', 'cancelada'] };
+
+function esSup() { return !!S.user && (S.user.rol === 'administrador' || S.user.rol === 'supervisor'); }
+function etqChip(e) { var x = ETQ_EST[e] || [e, 'gray']; return chip(x[0], x[1]); }
+function etqD() { return (S.v && S.v.etiquetado) || { mesas: [], asignaciones: [], personas: [] }; }
+function etqPersona(id) { return etqD().personas.filter(function (p) { return p.id === id; })[0]; }
+function hhmm(s) { return s ? String(s).slice(11, 16) : ''; }
+function etqMin(ini, fin) {   /* minutos entre dos "yyyy-MM-dd HH:mm:ss" de hora Lima (UTC-5); sin fin = hasta ahora */
+  if (!ini) return 0;
+  var a = Date.parse(String(ini).replace(' ', 'T') + '-05:00'), b = fin ? Date.parse(String(fin).replace(' ', 'T') + '-05:00') : Date.now();
+  return (isNaN(a) || isNaN(b)) ? 0 : Math.max(0, r2((b - a) / 60000));
+}
+function etqDur(min) { min = Math.round(min || 0); var h = Math.floor(min / 60), m = min % 60; return h ? h + ' h ' + pad(m) + ' min' : m + ' min'; }
+function etqRitmo(c, min) { return min > 0 ? r2(c / (min / 60)) : 0; }   /* unidades por hora */
+function etqAnchoModal() { var b = document.querySelector('#modal .box'); if (b) b.style.width = 'min(1000px,100%)'; }
+
+/* ---------- datos para reportes (se calculan con lo que ya está cargado en el rango de fechas) ---------- */
+function etqFilas(f) {
+  var D = etqD(), A = {}; D.asignaciones.forEach(function (a) { A[a.id] = a; });
+  return D.personas.filter(function (p) {
+    return p.estado !== 'cancelada' && (!f.mesa || (p.mesa === f.mesa && p.planta === f.planta)) && (!f.persona || p.persona === f.persona);
+  }).map(function (p) {
+    var min = etqMin(p.inicio, p.fin), a = A[p.asignacion_id] || {}, pr = prodDe(p.codigo) || {};
+    return Object.assign({}, p, { min: min, ritmo: etqRitmo(p.cantidad, min), asignada: a.cantidad_asignada || 0, desc: pr.descripcion || '', cap: pr.capacidad || 0 });
+  }).sort(function (x, y) { return (y.fecha + (y.inicio || '')).localeCompare(x.fecha + (x.inicio || '')); });
+}
+function etqPorPersona(F) {
+  var m = {};
+  F.forEach(function (r) {
+    var o = m[r.persona] = m[r.persona] || { persona: r.persona, cantidad: 0, min: 0, mats: 0, term: 0, mesas: {} };
+    o.cantidad = r2(o.cantidad + r.cantidad); o.min = r2(o.min + r.min); o.mats++; if (r.estado === 'terminada') o.term++; o.mesas[r.mesa] = 1;
+  });
+  return Object.keys(m).map(function (k) { var o = m[k]; o.ritmo = etqRitmo(o.cantidad, o.min); o.mesasTxt = Object.keys(o.mesas).sort().join(', '); return o; }).sort(function (a, b) { return b.cantidad - a.cantidad; });
+}
+function colsEtqPersona() {
+  return [
+    { t: 'Persona', f: function (o) { return '<button class="pn" data-a="reppers" data-id="' + esc(o.persona) + '">' + esc(o.persona) + '</button>'; }, v: function (o) { return o.persona; } },
+    C('Mesas', 'mesasTxt'), C('Materiales', 'mats', { n: 1 }), C('Terminados', 'term', { n: 1 }), C('Etiquetado (un)', 'cantidad', { n: 1 }),
+    { t: 'Tiempo', n: 1, f: function (o) { return etqDur(o.min); }, v: function (o) { return o.min + ' min'; } },
+    { t: 'Ritmo (un/h)', n: 1, f: function (o) { return fn(o.ritmo); }, v: function (o) { return o.ritmo; } }
+  ];
+}
+function colsEtqDetalle() {
+  return [
+    C('Fecha', 'fecha', { f: function (r) { return verFecha(r.fecha); }, v: function (r) { return verFecha(r.fecha); } }), C('Mesa', 'mesa'), C('Código', 'codigo'), C('Descripción', 'desc'), C('Persona', 'persona'),
+    { t: 'Inicio', f: function (r) { return r.inicio ? esc(hhmm(r.inicio)) : '—'; }, v: function (r) { return r.inicio; } },
+    { t: 'Fin', f: function (r) { return r.fin ? esc(hhmm(r.fin)) : (r.inicio ? 'en curso' : '—'); }, v: function (r) { return r.fin; } },
+    { t: 'Tiempo', n: 1, f: function (r) { return r.inicio ? etqDur(r.min) : '—'; }, v: function (r) { return r.min; } },
+    { t: 'Etiquetado', n: 1, f: function (r) { return ppHtml(r.cantidad, r.cap); }, v: function (r) { return r.cantidad; } },
+    { t: 'Un/h', n: 1, f: function (r) { return fn(r.ritmo); }, v: function (r) { return r.ritmo; } },
+    { t: 'Estado', f: function (r) { return etqChip(r.estado); }, v: function (r) { return (ETQ_EST[r.estado] || [r.estado])[0]; } }
+  ];
+}
+
+/* ---------- reporte de una MESA (clic en la mesa): avance conjunto + aporte de cada persona ---------- */
+function repMesa(mesa, planta) {
+  var F = etqFilas({ mesa: mesa, planta: planta }), html = '<div class="calc">Rango: ' + verFecha(S.f.desde) + ' al ' + verFecha(S.f.hasta) + '</div>';
+  if (!F.length) html += '<div class="empty">Esta mesa no tiene etiquetado registrado en el rango.</div>';
+  else {
+    var pp = etqPorPersona(F), tot = pp.reduce(function (s, o) { return s + o.cantidad; }, 0), min = pp.reduce(function (s, o) { return s + o.min; }, 0);
+    html += '<p><b>' + fn(tot) + '</b> un. etiquetadas · ' + etqDur(min) + ' de trabajo acumulado · ' + fn(etqRitmo(tot, min)) + ' un/h</p>';
+    html += '<h3 style="margin:10px 0 6px">Personas de la mesa</h3>' + tabla(colsEtqPersona(), pp, { exp: 'etq_mesa_pers', titulo: 'Etiquetado mesa ' + mesa + ' por persona' });
+    var g = {}, orden = [];
+    F.forEach(function (r) { if (!g[r.asignacion_id]) { g[r.asignacion_id] = { r: r, hecho: 0, ps: [] }; orden.push(r.asignacion_id); } g[r.asignacion_id].hecho = r2(g[r.asignacion_id].hecho + r.cantidad); g[r.asignacion_id].ps.push(r); });
+    html += '<h3 style="margin:16px 0 6px">Avance por material</h3>' + orden.map(function (k) {
+      var x = g[k], r = x.r, pct = r.asignada > 0 ? Math.min(100, Math.round(x.hecho / r.asignada * 100)) : 0;
+      return '<div class="card" style="margin-bottom:10px;padding:12px"><b>' + esc(r.codigo) + '</b> <span class="pu">' + esc(r.desc) + ' · ' + verFecha(r.fecha) + '</span>' +
+        '<div class="lbl"><span>Asignado ' + ppHtml(r.asignada, r.cap) + '</span><span>Etiquetado ' + ppHtml(x.hecho, r.cap) + ' · <b>' + pct + '%</b></span></div>' + barra(pct, pct < 100 ? 'y' : '') +
+        '<div style="margin-top:8px;display:grid;gap:6px">' + x.ps.map(function (p) {
+          return '<div class="pr ' + (p.estado === 'en_proceso' ? 'act' : (p.estado === 'terminada' ? 'ok' : '')) + '"><div><b>' + esc(p.persona) + '</b> ' + etqChip(p.estado) + '<small>' + (p.inicio ? 'Inicio ' + hhmm(p.inicio) + (p.fin ? ' · Fin ' + hhmm(p.fin) : ' · en curso') + ' · ' + etqDur(p.min) : 'Aún no inicia') + '</small></div><div class="n">' + ppHtml(p.cantidad, p.cap) + (p.min > 0 ? '<small>' + fn(p.ritmo) + ' un/h</small>' : '') + '</div></div>';
+        }).join('') + '</div></div>';
+    }).join('');
+    html += '<h3 style="margin:16px 0 6px">Detalle</h3>' + tabla(colsEtqDetalle(), F, { exp: 'etq_mesa_det', titulo: 'Etiquetado mesa ' + mesa + ' detalle' });
+  }
+  modal('Reporte · Mesa ' + mesa + (S.planta === 'TODAS' ? ' · ' + planta : ''), html); etqAnchoModal();
+}
+
+/* ---------- reporte de una PERSONA (clic en su nombre) ---------- */
+function repPersona(nombre) {
+  var F = etqFilas({ persona: nombre }), html = '<div class="calc">Rango: ' + verFecha(S.f.desde) + ' al ' + verFecha(S.f.hasta) + '</div>';
+  if (!F.length) html += '<div class="empty">Sin etiquetado registrado en el rango.</div>';
+  else {
+    var o = etqPorPersona(F)[0];
+    html += '<div class="grid kpis">' + [['b-ve', 'check', 'Etiquetado (un)', fn(o.cantidad)], ['b-az', 'calendar', 'Tiempo', etqDur(o.min)], ['b-na', 'chart', 'Ritmo (un/h)', fn(o.ritmo)], ['b-vi', 'tag', 'Materiales (terminados)', o.mats + ' (' + o.term + ')']].map(function (k) {
+      return '<div class="card kpi"><div class="bub ' + k[0] + '">' + ic(k[1]) + '</div><div><small>' + k[2] + '</small><b>' + k[3] + '</b></div></div>';
+    }).join('') + '</div><p class="pu">Mesas: ' + esc(o.mesasTxt) + '</p>' + tabla(colsEtqDetalle(), F, { exp: 'etq_persona', titulo: 'Etiquetado de ' + nombre });
+  }
+  modal('Reporte · ' + nombre, html); etqAnchoModal();
+}
+
+/* ---------- pantalla ---------- */
+function etqAsigFiltro(a) {
+  if (ETQ.est === 'todas') return true;
+  if (ETQ.est === 'terminadas') return a.estado === 'terminada';
+  return a.estado === 'pendiente' || a.estado === 'en_proceso';
+}
+function etqBloque(a, ps, e, sup) {
+  var cap = capDe(a.codigo), pr = prodDe(a.codigo) || {}, vivos = ps.filter(function (p) { return p.estado !== 'cancelada'; });
+  var hecho = r2(vivos.reduce(function (s, p) { return s + p.cantidad; }, 0)), pct = a.cantidad_asignada > 0 ? Math.min(100, Math.round(hecho / a.cantidad_asignada * 100)) : 0;
+  var activa = a.estado === 'pendiente' || a.estado === 'en_proceso', trabajando = vivos.some(function (p) { return p.estado === 'en_proceso'; });
+  var filas = vivos.map(function (p) {
+    var min = etqMin(p.inicio, p.fin), btn = '';
+    if (e && p.estado === 'pendiente') btn = '<button class="btn sm" data-a="ietq" data-id="' + esc(p.id) + '">▶ Iniciar</button>';
+    if (e && p.estado === 'en_proceso') btn = '<button class="btn ghost sm" data-a="aetq" data-id="' + esc(p.id) + '">+ Avance</button><button class="btn red sm" data-a="fetq" data-id="' + esc(p.id) + '">■ Finalizar</button>';
+    return '<div class="pr ' + (p.estado === 'en_proceso' ? 'act' : (p.estado === 'terminada' ? 'ok' : '')) + '"><div><button class="pn" data-a="reppers" data-id="' + esc(p.persona) + '">' + esc(p.persona) + '</button> ' + etqChip(p.estado) +
+      '<small>' + (p.inicio ? 'Inicio ' + hhmm(p.inicio) + (p.fin ? ' · Fin ' + hhmm(p.fin) : ' · en curso') + ' · ' + etqDur(min) : 'Aún no inicia') + '</small></div>' +
+      '<div class="n">' + ppHtml(p.cantidad, cap) + (min > 0 && p.cantidad > 0 ? '<small>' + fn(etqRitmo(p.cantidad, min)) + ' un/h</small>' : '') + '</div><div class="ac">' + btn + '</div></div>';
+  }).join('');
+  var ac = '';
+  if (sup && activa && vivos.length < 2) ac += '<button class="btn ghost sm" data-a="petq" data-id="' + esc(a.id) + '">+ Persona</button>';
+  if (sup && activa && !trabajando) ac += '<button class="btn ghost sm" data-a="cetq" data-id="' + esc(a.id) + '">Cancelar</button>';
+  return '<div class="ea"><div class="h" style="display:flex;justify-content:space-between;gap:8px"><div><div class="cod" style="font-weight:800">' + esc(a.codigo) + '</div><div class="ds" style="color:var(--mu);font-size:12px">' + esc(pr.descripcion || '') + ' · ' + verFecha(a.fecha) + '</div></div>' + etqChip(a.estado) + '</div>' +
+    '<div class="lbl" style="margin:0"><span>Asignado ' + ppHtml(a.cantidad_asignada, cap) + '</span><span>Etiquetado ' + ppHtml(hecho, cap) + ' · <b>' + pct + '%</b></span></div>' + barra(pct, pct < 100 ? 'y' : '') +
+    (hecho > a.cantidad_asignada + 0.001 ? '<div>' + chip('Supera lo asignado', 'warn') + '</div>' : '') + (a.nota ? '<small class="pu">' + esc(a.nota) + '</small>' : '') + filas + (ac ? '<div class="ac">' + ac + '</div>' : '') + '</div>';
+}
+PAG.etiquetado = function () {
+  var D = etqD(), e = ed('etiquetado'), sup = e && esSup(), todas = S.planta === 'TODAS';
+  var vivas = D.personas.filter(function (p) { return p.estado !== 'cancelada'; }), asigV = D.asignaciones.filter(function (a) { return a.estado !== 'cancelada'; });
+  var asignado = asigV.reduce(function (s, a) { return s + a.cantidad_asignada; }, 0), hecho = vivas.reduce(function (s, p) { return s + p.cantidad; }, 0), minT = vivas.reduce(function (s, p) { return s + etqMin(p.inicio, p.fin); }, 0);
+  var kp = [['b-az', 'tag', 'Mesas activas', D.mesas.filter(function (m) { return m.activo; }).length], ['b-na', 'users', 'Etiquetando ahora', vivas.filter(function (p) { return p.estado === 'en_proceso'; }).length], ['b-vi', 'box', 'Asignado (un)', fn(asignado)],
+    ['b-ve', 'check', 'Etiquetado (un)', fn(hecho)], ['b-az', 'calendar', 'Tiempo etiquetando', etqDur(minT)], ['b-na', 'chart', 'Ritmo promedio (un/h)', fn(etqRitmo(hecho, minT))]];
+  var kpis = '<div class="grid kpis">' + kp.map(function (k) { return '<div class="card kpi"><div class="bub ' + k[0] + '">' + ic(k[1]) + '</div><div><small>' + k[2] + '</small><b>' + k[3] + '</b></div></div>'; }).join('') + '</div>';
+  var acciones = sup ? '<div class="bar"><button class="btn" data-a="asigetq">' + ic('plus') + ' Asignar material</button><button class="btn ghost" data-a="nmesa">Nueva mesa</button></div>' : '';
+  var pills = '<div class="pills">' + [['activas', 'Activas'], ['terminadas', 'Terminadas'], ['todas', 'Todas']].map(function (p) { return '<button data-a="etqfiltro" data-id="' + p[0] + '" class="' + (ETQ.est === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>';
+  var PA = {}; D.personas.forEach(function (p) { (PA[p.asignacion_id] = PA[p.asignacion_id] || []).push(p); });
+  var mesas = D.mesas.slice().sort(function (a, b) { return (a.planta + a.mesa).localeCompare(b.planta + b.mesa); });
+  var cards = mesas.filter(function (m) { return m.activo || D.asignaciones.some(function (a) { return a.planta === m.planta && a.mesa === m.mesa; }); }).map(function (m) {
+    var as = D.asignaciones.filter(function (a) { return a.planta === m.planta && a.mesa === m.mesa && etqAsigFiltro(a); }).sort(function (x, y) { return (y.fecha + y.creado).localeCompare(x.fecha + x.creado); });
+    var gente = {}; as.forEach(function (a) { (PA[a.id] || []).forEach(function (p) { if (p.estado !== 'cancelada') gente[p.persona] = 1; }); });
+    return '<div class="card mesa"><div class="mh"><div><button class="mt" data-a="repmesa" data-id="' + esc(m.mesa) + '" data-pl="' + esc(m.planta) + '" title="Ver reporte de la mesa">Mesa ' + esc(m.mesa) + ' ›</button>' +
+      (todas ? chip(esc(m.planta), 'info') : '') + (m.activo ? '' : ' ' + chip('Inactiva', 'gray')) + '</div><div class="pp">' + Object.keys(gente).sort().map(function (n) { return '<button class="pchip" data-a="reppers" data-id="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') +
+      (sup ? '<button class="btn ghost sm" data-a="emesa" data-id="' + esc(m.id) + '">Editar</button>' : '') + (sup && m.activo ? '<button class="btn ghost sm" data-a="asigetq" data-mesa="' + esc(m.mesa) + '">+ Material</button>' : '') + '</div></div>' +
+      (as.length ? as.map(function (a) { return etqBloque(a, PA[a.id] || [], e, sup); }).join('') : '<div class="empty" style="padding:14px">Sin material asignado en este filtro.</div>') + '</div>';
+  }).join('');
+  var vacio = '<div class="card empty">' + (sup ? 'Aún no hay mesas en esta planta. Crea la primera con «Nueva mesa».' : 'Aún no hay mesas de etiquetado en esta planta.') + '</div>';
+  return kpis + acciones + pills + (cards ? '<div class="mesas">' + cards + '</div>' : vacio) +
+    '<h3 style="margin:20px 0 8px">Rendimiento por persona</h3>' + tabla(colsEtqPersona(), etqPorPersona(etqFilas({})), { exp: 'etq_personas', titulo: 'Etiquetado por persona', vacio: 'Aún no hay etiquetado registrado en este rango.' });
+};
+
+/* ---------- formularios ---------- */
+function formMesa(m) {
+  m = m || { mesa: '', activo: true };
+  modal(m.id ? 'Editar mesa' : 'Nueva mesa · ' + S.planta, campo('Mesa (ej. M1, M2)', 'mesa', m.mesa, 'required maxlength="12"') + (m.id ? sel('Estado', 'activo', [['true', 'Activa'], ['false', 'Inactiva']], String(m.activo)) : ''),
+    function (o) { if (m.id) o.id = m.id; return reg('guardarMesaEtq', o, 'Mesa guardada.'); });
+}
+function formAsignar(mesaPre) {
+  var D = etqD(), mesas = D.mesas.filter(function (m) { return m.planta === S.planta && m.activo; }).map(function (m) { return m.mesa; });
+  if (!mesas.length) return toast('Primero crea una mesa.', 1);
+  var nombres = {}; D.personas.forEach(function (p) { nombres[p.persona] = 1; });
+  var dl = '<datalist id="dlpe">' + Object.keys(nombres).sort().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>';
+  modal('Asignar material a mesa · ' + S.planta, dl + '<div class="r2">' + sel('Mesa', 'mesa', mesas, mesaPre || '') + campo('Fecha', 'fecha', hoy(), 'type="date" required') + '</div>' + sel('Material', 'codigo', opcProd(), '') +
+    ppCampos() + '<div class="r2">' + campo('Persona 1', 'p1', '', 'required list="dlpe" autocomplete="off"') + campo('Persona 2 (si la mesa tiene dos)', 'p2', '', 'list="dlpe" autocomplete="off"') + '</div>' + campo('Nota', 'nota', ''),
+    function (o) {
+      var p = prodDe(o.codigo), c = cantDe(o, p ? p.capacidad : 0);
+      if (!(c > 0)) { toast('Escribe los pallets o puchos a etiquetar.', 1); return false; }
+      var per = [o.p1, o.p2].filter(function (x) { return x && String(x).trim(); });
+      return reg('asignarEtq', { mesa: o.mesa, fecha: o.fecha, codigo: o.codigo, ph: o.ph, puchos: o.puchos, personas: per, nota: o.nota }, 'Material asignado.');
+    });
+  var f = $('mf'); bindPP(f, function () { var p = prodDe(f.codigo.value); return p ? p.capacidad : 0; });
+}
+function formAvanceEtq(id) {
+  var p = etqPersona(id); if (!p) return; var cap = capDe(p.codigo);
+  modal('Avance · ' + p.persona, '<div class="calc">Mesa ' + esc(p.mesa) + ' · ' + esc(p.codigo) + '<br>Llevas: ' + ppHtml(p.cantidad, cap) + '</div>' + ppCampos(), function (o) {
+    var c = cantDe(o, cap); if (!(c > 0)) { toast('Escribe pallets o puchos.', 1); return false; }
+    return reg('avanceEtq', { id: id, ph: o.ph, puchos: o.puchos }, 'Avance registrado.');
+  });
+  bindPP($('mf'), function () { return cap; });
+}
+function formFinalizarEtq(id) {
+  var p = etqPersona(id); if (!p) return; var cap = capDe(p.codigo), min = etqMin(p.inicio, null);
+  modal('Finalizar · ' + p.persona, '<div class="calc">Mesa ' + esc(p.mesa) + ' · ' + esc(p.codigo) + '<br>Llevas: ' + ppHtml(p.cantidad, cap) + ' en ' + etqDur(min) + '</div><p class="pu">Si te falta sumar lo último que etiquetaste, ponlo aquí (opcional):</p>' + ppCampos(), function (o) {
+    return ejecutar('finalizarEtq', { id: id, ph: o.ph, puchos: o.puchos }).then(function (r) {
+      if (r.ok) { toast('Terminado · ' + etqDur(r.minutos) + ' · ' + fn(r.ritmo) + ' un/h' + (r.excede ? ' · supera lo asignado' : '')); cargar(); return true; }
+      toast(r.error || 'No se pudo finalizar.', 1); return false;
+    });
+  }, 'Finalizar');
+  bindPP($('mf'), function () { return cap; });
+}
+function formPersonaEtq(asigId) {
+  var nombres = {}; etqD().personas.forEach(function (p) { nombres[p.persona] = 1; });
+  modal('Agregar persona a la mesa', '<datalist id="dlpe">' + Object.keys(nombres).sort().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' + campo('Nombre', 'persona', '', 'required list="dlpe" autocomplete="off"'),
+    function (o) { return reg('agregarPersonaEtq', { asignacionId: asigId, persona: o.persona }, 'Persona agregada.'); });
+}
+function formCancelarEtq(asigId) {
+  modal('Cancelar asignación', '<div class="warn">Las personas que aún no iniciaron quedarán canceladas. Lo ya etiquetado se conserva.</div>' + campo('Motivo (mín. 5 caracteres)', 'motivo', '', 'required minlength="5"'),
+    function (o) { return reg('cancelarAsignacionEtq', { asignacionId: asigId, motivo: o.motivo }, 'Asignación cancelada.'); });
+}
+
+/* ---------- acciones de los botones (se enchufa en el manejador de clics) ---------- */
+function etqAcc(b) {
+  var id = b.dataset.id, D = etqD();
+  return {
+    etqfiltro: function () { ETQ.est = id; render(); },
+    repmesa: function () { repMesa(id, b.dataset.pl); },
+    reppers: function () { repPersona(id); },
+    nmesa: function () { formMesa(); },
+    emesa: function () { formMesa(D.mesas.filter(function (m) { return m.id === id; })[0]); },
+    asigetq: function () { formAsignar(b.dataset.mesa); },
+    ietq: function () { reg('iniciarEtq', { id: id }, 'Etiquetado iniciado.'); },
+    aetq: function () { formAvanceEtq(id); },
+    fetq: function () { formFinalizarEtq(id); },
+    petq: function () { formPersonaEtq(id); },
+    cetq: function () { formCancelarEtq(id); }
+  };
+}
+
+/* Mantiene vivos los tiempos y trae lo que registran en otros equipos (cada 60 s, solo en esta pantalla) */
+setInterval(function () {
+  if (!S.token || S.pag !== 'etiquetado' || !S.v || $('modal').style.display === 'flex') return;
+  if (online() && !S.sync && !S.cargando) cargar(); else render();
+}, 60000);
+   
 /* ======================= EXPORTAR (Excel, PDF, CSV) ======================= */
 function datosExport(id) {
   var e = EXP[id];
