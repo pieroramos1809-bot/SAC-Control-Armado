@@ -385,14 +385,20 @@ function vistaLogin(msg) {
   $('app').innerHTML = '<div class="lg"><div class="lgc"><div class="logo">' + ic('box') + '</div><h2>SAC · Control de Armado</h2><p>Programación, armado, entregas y almacén por planta.</p>' +
     (msg ? '<div class="warn">' + esc(msg) + '</div>' : '') +
     '<form id="lf" novalidate>' + (S.api ? '' : '<label class="f"><span>URL del servidor (Apps Script, termina en /exec)</span><input name="api" placeholder="https://script.google.com/macros/s/…/exec" required></label>') +
-    '<label class="f"><span>Usuario</span><input name="usuario" autocomplete="username" autocapitalize="none" required></label><label class="f"><span>Clave</span><input name="clave" type="password" autocomplete="current-password" required></label>' +
-    '<button class="btn" style="width:100%;justify-content:center">Ingresar</button></form><div class="pl4"><span>PDC</span><span>PY</span><span>PCCH</span><span>PLM</span></div>' +
+    '<label class="f"><span>Usuario</span><input name="usuario" autocomplete="username" autocapitalize="none" required></label><label class="f"><span>Clave</span><input id="claveLogin" name="clave" type="password" autocomplete="current-password" required></label><button type="button" class="btn ghost sm" id="mostrarClaveLogin" aria-pressed="false">Mostrar clave</button>' +
+    '<button id="loginSubmit" class="btn" style="width:100%;justify-content:center">Ingresar</button></form><div class="pl4"><span>PDC</span><span>PY</span><span>PCCH</span><span>PLM</span></div>' +
     (pendientes().length ? '<p style="margin-top:12px">📴 Hay ' + pendientes().length + ' registro(s) pendientes de enviar en este equipo.</p>' : '') + '</div></div>';
+  $('mostrarClaveLogin').onclick = function () {
+    var input = $('claveLogin'), visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    $('mostrarClaveLogin').textContent = visible ? 'Ocultar clave' : 'Mostrar clave';
+    $('mostrarClaveLogin').setAttribute('aria-pressed', visible ? 'true' : 'false');
+  };
   $('lf').onsubmit = function (e) {
     e.preventDefault(); var f = e.target;
     if (f.api) { var u = f.api.value.trim(); if (!/^https:\/\/script\.google\.com\//.test(u)) return toast('Pega la URL completa de la implementación (https://script.google.com/…/exec).', 1); S.api = u; LS.set('api', u); }
     if (!f.usuario.value.trim() || !f.clave.value) return toast('Escribe usuario y clave.', 1);
-    var b = f.querySelector('button'); b.disabled = true;
+    var b = $('loginSubmit'); b.disabled = true;
     entrar({ usuario: f.usuario.value, clave: f.clave.value }).then(function () { b.disabled = false; });
   };
 }
