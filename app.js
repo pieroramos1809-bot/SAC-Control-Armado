@@ -385,20 +385,14 @@ function vistaLogin(msg) {
   $('app').innerHTML = '<div class="lg"><div class="lgc"><div class="logo">' + ic('box') + '</div><h2>SAC · Control de Armado</h2><p>Programación, armado, entregas y almacén por planta.</p>' +
     (msg ? '<div class="warn">' + esc(msg) + '</div>' : '') +
     '<form id="lf" novalidate>' + (S.api ? '' : '<label class="f"><span>URL del servidor (Apps Script, termina en /exec)</span><input name="api" placeholder="https://script.google.com/macros/s/…/exec" required></label>') +
-    '<label class="f"><span>Usuario</span><input name="usuario" autocomplete="username" autocapitalize="none" required></label><label class="f"><span>Clave</span><input id="claveLogin" name="clave" type="password" autocomplete="current-password" required></label><button type="button" class="btn ghost sm" id="mostrarClaveLogin" aria-pressed="false">Mostrar clave</button>' +
-    '<button id="loginSubmit" class="btn" style="width:100%;justify-content:center">Ingresar</button></form><div class="pl4"><span>PDC</span><span>PY</span><span>PCCH</span><span>PLM</span></div>' +
+    '<label class="f"><span>Usuario</span><input name="usuario" autocomplete="username" autocapitalize="none" required></label><label class="f"><span>Clave</span><input name="clave" type="password" autocomplete="current-password" required></label>' +
+    '<button class="btn" style="width:100%;justify-content:center">Ingresar</button></form><div class="pl4"><span>PDC</span><span>PY</span><span>PCCH</span><span>PLM</span></div>' +
     (pendientes().length ? '<p style="margin-top:12px">📴 Hay ' + pendientes().length + ' registro(s) pendientes de enviar en este equipo.</p>' : '') + '</div></div>';
-  $('mostrarClaveLogin').onclick = function () {
-    var input = $('claveLogin'), visible = input.type === 'password';
-    input.type = visible ? 'text' : 'password';
-    $('mostrarClaveLogin').textContent = visible ? 'Ocultar clave' : 'Mostrar clave';
-    $('mostrarClaveLogin').setAttribute('aria-pressed', visible ? 'true' : 'false');
-  };
   $('lf').onsubmit = function (e) {
     e.preventDefault(); var f = e.target;
     if (f.api) { var u = f.api.value.trim(); if (!/^https:\/\/script\.google\.com\//.test(u)) return toast('Pega la URL completa de la implementación (https://script.google.com/…/exec).', 1); S.api = u; LS.set('api', u); }
     if (!f.usuario.value.trim() || !f.clave.value) return toast('Escribe usuario y clave.', 1);
-    var b = $('loginSubmit'); b.disabled = true;
+    var b = f.querySelector('button'); b.disabled = true;
     entrar({ usuario: f.usuario.value, clave: f.clave.value }).then(function () { b.disabled = false; });
   };
 }
@@ -895,7 +889,7 @@ function verFotoEtq(id) {
 function etqFilas(f) {
   var D = etqD(), A = {}; D.asignaciones.forEach(function (a) { A[a.id] = a; });
   return D.personas.filter(function (p) {
-    return p.estado !== 'cancelada' && (!f.mesa || (p.mesa === f.mesa && p.planta === f.planta)) && (!f.persona || p.persona === f.persona);
+    return p.estado !== 'cancelada' && p.estado !== 'eliminada' && (!f.mesa || (p.mesa === f.mesa && p.planta === f.planta)) && (!f.persona || p.persona === f.persona);
   }).map(function (p) {
     var min = etqMin(p.inicio, p.fin), a = A[p.asignacion_id] || {}, pr = prodDe(p.codigo) || {};
     return Object.assign({}, p, { min: min, ritmo: etqRitmo(p.cantidad, min), asignada: a.cantidad_asignada || 0, desc: pr.descripcion || '', cap: pr.capacidad || 0 });
@@ -972,7 +966,7 @@ function etqAsigFiltro(a) {
   return a.estado === 'pendiente' || a.estado === 'en_proceso';
 }
 function etqBloque(a, ps, e, sup) {
-  var cap = capDe(a.codigo), pr = prodDe(a.codigo) || {}, vivos = ps.filter(function (p) { return p.estado !== 'cancelada'; });
+  var cap = capDe(a.codigo), pr = prodDe(a.codigo) || {}, vivos = ps.filter(function (p) { return p.estado !== 'cancelada' && p.estado !== 'eliminada'; });
   var hecho = r2(vivos.reduce(function (s, p) { return s + p.cantidad; }, 0)), pct = a.cantidad_asignada > 0 ? Math.min(100, Math.round(hecho / a.cantidad_asignada * 100)) : 0;
   var activa = a.estado === 'pendiente' || a.estado === 'en_proceso', trabajando = vivos.some(function (p) { return p.estado === 'en_proceso'; });
   var filas = vivos.map(function (p) {
@@ -981,10 +975,12 @@ function etqBloque(a, ps, e, sup) {
     if (e && p.estado === 'en_proceso') btn = '<button class="btn ghost sm" data-a="aetq" data-id="' + esc(p.id) + '">+ Avance</button><button class="btn red sm" data-a="fetq" data-id="' + esc(p.id) + '">■ Finalizar</button>';
     return '<div class="pr ' + (p.estado === 'en_proceso' ? 'act' : (p.estado === 'terminada' ? 'ok' : '')) + '"><div><button class="pn" data-a="reppers" data-id="' + esc(p.persona) + '">' + esc(p.persona) + '</button> ' + etqChip(p.estado) +
       '<small>' + (p.inicio ? 'Inicio ' + hhmm(p.inicio) + (p.fin ? ' · Fin ' + hhmm(p.fin) : ' · en curso') + ' · ' + etqDur(min) : 'Aún no inicia') + '</small></div>' +
-      '<div class="n">' + ppHtml(p.cantidad, cap) + (min > 0 && p.cantidad > 0 ? '<small>' + fn(etqRitmo(p.cantidad, min)) + ' un/h</small>' : '') + '</div><div class="ac">' + (p.fotoAntesId ? '<button class="btn ghost sm" data-a="etqfoto" data-id="' + esc(p.fotoAntesId) + '">📷 Antes</button>' : '') + (p.fotoDespuesId ? '<button class="btn ghost sm" data-a="etqfoto" data-id="' + esc(p.fotoDespuesId) + '">📷 Después</button>' : '') + btn + '</div></div>';
+      '<div class="n">' + ppHtml(p.cantidad, cap) + (min > 0 && p.cantidad > 0 ? '<small>' + fn(etqRitmo(p.cantidad, min)) + ' un/h</small>' : '') + '</div><div class="ac">' + (S.user && S.user.rol === 'administrador' && p.estado !== 'en_proceso' ? '<button class="btn red sm" data-a="del-etq" data-id="' + esc(p.id) + '">Anular</button>' : '') + (p.fotoAntesId ? '<button class="btn ghost sm" data-a="etqfoto" data-id="' + esc(p.fotoAntesId) + '">📷 Antes</button>' : '') + (p.fotoDespuesId ? '<button class="btn ghost sm" data-a="etqfoto" data-id="' + esc(p.fotoDespuesId) + '">📷 Después</button>' : '') + btn + '</div></div>';
   }).join('');
   var ac = '';
-  if (sup && activa && vivos.length < 2) ac += '<button class="btn ghost sm" data-a="petq" data-id="' + esc(a.id) + '">+ Persona</button>';
+  if (sup && activa) ac += '<button class="btn ghost sm" data-a="petq" data-id="' + esc(a.id) + '">+ Persona</button>';
+  var enProceso = vivos.filter(function (p) { return p.estado === 'en_proceso'; });
+  if (e && activa && enProceso.length) ac += '<button class="btn ghost sm" data-a="getq" data-id="' + esc(a.id) + '">+ Avance del equipo</button>';
   if (sup && activa && !trabajando) ac += '<button class="btn ghost sm" data-a="cetq" data-id="' + esc(a.id) + '">Cancelar</button>';
   return '<div class="ea"><div class="h" style="display:flex;justify-content:space-between;gap:8px"><div><div class="cod" style="font-weight:800">' + esc(a.codigo) + '</div><div class="ds" style="color:var(--mu);font-size:12px">' + esc(pr.descripcion || '') + ' · ' + verFecha(a.fecha) + '</div></div>' + etqChip(a.estado) + '</div>' +
     '<div class="lbl" style="margin:0"><span>Asignado ' + ppHtml(a.cantidad_asignada, cap) + '</span><span>Etiquetado ' + ppHtml(hecho, cap) + ' · <b>' + pct + '%</b></span></div>' + barra(pct, pct < 100 ? 'y' : '') +
@@ -992,7 +988,7 @@ function etqBloque(a, ps, e, sup) {
 }
 PAG.etiquetado = function () {
   var D = etqD(), e = ed('etiquetado'), sup = e && esSup(), todas = S.planta === 'TODAS';
-  var vivas = D.personas.filter(function (p) { return p.estado !== 'cancelada'; }), asigV = D.asignaciones.filter(function (a) { return a.estado !== 'cancelada'; });
+  var vivas = D.personas.filter(function (p) { return p.estado !== 'cancelada' && p.estado !== 'eliminada'; }), asigV = D.asignaciones.filter(function (a) { return a.estado !== 'cancelada' && a.estado !== 'eliminada'; });
   var asignado = asigV.reduce(function (s, a) { return s + a.cantidad_asignada; }, 0), hecho = vivas.reduce(function (s, p) { return s + p.cantidad; }, 0), minT = vivas.reduce(function (s, p) { return s + etqMin(p.inicio, p.fin); }, 0);
   var kp = [['b-az', 'tag', 'Mesas activas', D.mesas.filter(function (m) { return m.activo; }).length], ['b-na', 'users', 'Etiquetando ahora', vivas.filter(function (p) { return p.estado === 'en_proceso'; }).length], ['b-vi', 'box', 'Asignado (un)', fn(asignado)],
     ['b-ve', 'check', 'Etiquetado (un)', fn(hecho)], ['b-az', 'calendar', 'Tiempo etiquetando', etqDur(minT)], ['b-na', 'chart', 'Ritmo promedio (un/h)', fn(etqRitmo(hecho, minT))]];
@@ -1003,7 +999,7 @@ PAG.etiquetado = function () {
   var mesas = D.mesas.slice().sort(function (a, b) { return (a.planta + a.mesa).localeCompare(b.planta + b.mesa); });
   var cards = mesas.filter(function (m) { return m.activo || D.asignaciones.some(function (a) { return a.planta === m.planta && a.mesa === m.mesa; }); }).map(function (m) {
     var as = D.asignaciones.filter(function (a) { return a.planta === m.planta && a.mesa === m.mesa && etqAsigFiltro(a); }).sort(function (x, y) { return (y.fecha + y.creado).localeCompare(x.fecha + x.creado); });
-    var gente = {}; as.forEach(function (a) { (PA[a.id] || []).forEach(function (p) { if (p.estado !== 'cancelada') gente[p.persona] = 1; }); });
+    var gente = {}; as.forEach(function (a) { (PA[a.id] || []).forEach(function (p) { if (p.estado !== 'cancelada' && p.estado !== 'eliminada') gente[p.persona] = 1; }); });
     return '<div class="card mesa"><div class="mh"><div><button class="mt" data-a="repmesa" data-id="' + esc(m.mesa) + '" data-pl="' + esc(m.planta) + '" title="Ver reporte de la mesa">Mesa ' + esc(m.mesa) + ' ›</button>' +
       (todas ? chip(esc(m.planta), 'info') : '') + (m.activo ? '' : ' ' + chip('Inactiva', 'gray')) + '</div><div class="pp">' + Object.keys(gente).sort().map(function (n) { return '<button class="pchip" data-a="reppers" data-id="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') +
       (sup ? '<button class="btn ghost sm" data-a="emesa" data-id="' + esc(m.id) + '">Editar</button>' : '') + (sup && m.activo ? '<button class="btn ghost sm" data-a="asigetq" data-mesa="' + esc(m.mesa) + '">+ Material</button>' : '') + '</div></div>' +
@@ -1026,12 +1022,12 @@ function formAsignar(mesaPre) {
   var nombres = {}; D.personas.forEach(function (p) { nombres[p.persona] = 1; });
   var dl = '<datalist id="dlpe">' + Object.keys(nombres).sort().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>';
   modal('Asignar material a mesa · ' + S.planta, dl + '<div class="r2">' + sel('Mesa', 'mesa', mesas, mesaPre || '') + campo('Fecha', 'fecha', hoy(), 'type="date" required') + '</div>' + sel('Material', 'codigo', opcProd(), '') +
-    ppCampos() + '<div class="r2">' + campo('Persona 1', 'p1', '', 'required list="dlpe" autocomplete="off"') + campo('Persona 2 (si la mesa tiene dos)', 'p2', '', 'list="dlpe" autocomplete="off"') + '</div>' + campo('Nota', 'nota', ''),
+    ppCampos() + '<label class="f"><span>Personas asignadas (una o varias, separadas por coma)</span><textarea name="personas" rows="3" required placeholder="ANA, LUZ, ROSA"></textarea></label><small class="pu">Puedes asignar el mismo material a todo el equipo o elegir solo una parte. Para otro grupo, crea otra asignación en la misma mesa.</small>' + campo('Nota', 'nota', ''),
     function (o) {
       var p = prodDe(o.codigo), c = cantDe(o, p ? p.capacidad : 0);
       if (!(c > 0)) { toast('Escribe los pallets o puchos a etiquetar.', 1); return false; }
-      var per = [o.p1, o.p2].filter(function (x) { return x && String(x).trim(); });
-      return reg('asignarEtq', { mesa: o.mesa, fecha: o.fecha, codigo: o.codigo, ph: o.ph, puchos: o.puchos, personas: per, nota: o.nota }, 'Material asignado.');
+      var per = String(o.personas || '').split(/[,;\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      return reg('asignarEtq', { mesa: o.mesa, fecha: o.fecha, codigo: o.codigo, ph: o.ph, puchos: o.puchos, personas: per, nota: o.nota }, 'Material asignado al equipo.');
     });
   var f = $('mf'); bindPP(f, function () { var p = prodDe(f.codigo.value); return p ? p.capacidad : 0; });
 }
@@ -1057,6 +1053,25 @@ function formFinalizarEtq(id) {
   }, 'Finalizar');
   bindPP($('mf'), function () { return cap; });
 }
+function formAvanceGrupalEtq(asigId) {
+  var D = etqD(), a = D.asignaciones.filter(function (x) { return x.id === asigId; })[0]; if (!a) return;
+  var ps = D.personas.filter(function (x) { return x.asignacion_id === asigId && x.estado === 'en_proceso'; });
+  if (!ps.length) return toast('No hay personas trabajando en esta asignación.', 1);
+  var cap = capDe(a.codigo), nombres = ps.map(function (x) { return x.persona; });
+  modal('Avance común del equipo', '<div class="calc">Mesa ' + esc(a.mesa) + ' · ' + esc(a.codigo) + '<br>El total se cuenta una sola vez y se reparte como aporte entre: <b>' + esc(nombres.join(', ')) + '</b>.</div>' + ppCampos(), function (o) {
+    var c = cantDe(o, cap); if (!(c > 0)) { toast('Escribe los pallets o puchos del avance común.', 1); return false; }
+    return reg('avanceGrupalEtq', { asignacionId: asigId, personas: nombres, ph: o.ph, puchos: o.puchos }, 'Avance común registrado.');
+  });
+  bindPP($('mf'), function () { return cap; });
+}
+function formEliminarEtq(id) {
+  if (!S.user || S.user.rol !== 'administrador') return toast('Solo el administrador puede anular registros.', 1);
+  var p = etqPersona(id); if (!p) return;
+  modal('Anular registro de etiquetado', '<div class="warn">Se excluirá este registro de los conteos y reportes. La fila quedará marcada en auditoría; las fotos de evidencia no se borran ni se mueven.</div>' + campo('Motivo (mín. 5 caracteres)', 'motivo', '', 'required minlength="5"'), function (o) {
+    return reg('eliminarRegistroEtq', { id: id, motivo: o.motivo }, 'Registro anulado.');
+  }, 'Anular registro');
+}
+
 function formPersonaEtq(asigId) {
   var nombres = {}; etqD().personas.forEach(function (p) { nombres[p.persona] = 1; });
   modal('Agregar persona a la mesa', '<datalist id="dlpe">' + Object.keys(nombres).sort().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' + campo('Nombre', 'persona', '', 'required list="dlpe" autocomplete="off"'),
@@ -1082,6 +1097,8 @@ function etqAcc(b) {
     etqfoto: function () { verFotoEtq(id); },
     aetq: function () { formAvanceEtq(id); },
     fetq: function () { formFinalizarEtq(id); },
+    getq: function () { formAvanceGrupalEtq(id); },
+    'del-etq': function () { formEliminarEtq(id); },
     petq: function () { formPersonaEtq(id); },
     cetq: function () { formCancelarEtq(id); }
   };
