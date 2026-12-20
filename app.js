@@ -946,7 +946,7 @@ PAG.etiquetado = function () {
   var kp = [['b-az', 'tag', 'Mesas activas', D.mesas.filter(function (m) { return m.activo; }).length], ['b-na', 'users', 'Etiquetando ahora', vivas.filter(function (p) { return p.estado === 'en_proceso'; }).length], ['b-vi', 'box', 'Asignado (un)', fn(asignado)],
     ['b-ve', 'check', 'Etiquetado (un)', fn(hecho)], ['b-az', 'calendar', 'Tiempo etiquetando', etqDur(minT)], ['b-na', 'chart', 'Ritmo promedio (un/h)', fn(etqRitmo(hecho, minT))]];
   var kpis = '<div class="grid kpis">' + kp.map(function (k) { return '<div class="card kpi"><div class="bub ' + k[0] + '">' + ic(k[1]) + '</div><div><small>' + k[2] + '</small><b>' + k[3] + '</b></div></div>'; }).join('') + '</div>';
-  var acciones = sup ? '<div class="bar"><button class="btn" data-a="asigetq">' + ic('plus') + ' Asignar material</button><button class="btn ghost" data-a="nmesa">Nueva mesa</button></div>' : '';
+  var acciones = sup ? '<div class="bar"><button class="btn" data-a="asigetq">' + ic('plus') + ' Asignar material</button><button class="btn ghost" data-a="npetqprod">' + ic('tag') + ' Agregar producto</button><button class="btn ghost" data-a="nmesa">Nueva mesa</button></div>' : '';
   var pills = '<div class="pills">' + [['activas', 'Activas'], ['terminadas', 'Terminadas'], ['todas', 'Todas']].map(function (p) { return '<button data-a="etqfiltro" data-id="' + p[0] + '" class="' + (ETQ.est === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') + '</div>';
   var PA = {}; D.personas.forEach(function (p) { (PA[p.asignacion_id] = PA[p.asignacion_id] || []).push(p); });
   var mesas = D.mesas.slice().sort(function (a, b) { return (a.planta + a.mesa).localeCompare(b.planta + b.mesa); });
@@ -1022,6 +1022,7 @@ function etqAcc(b) {
     nmesa: function () { formMesa(); },
     emesa: function () { formMesa(D.mesas.filter(function (m) { return m.id === id; })[0]); },
     asigetq: function () { formAsignar(b.dataset.mesa); },
+    npetqprod: function () { formProducto(); },
     ietq: function () { reg('iniciarEtq', { id: id }, 'Etiquetado iniciado.'); },
     aetq: function () { formAvanceEtq(id); },
     fetq: function () { formFinalizarEtq(id); },
